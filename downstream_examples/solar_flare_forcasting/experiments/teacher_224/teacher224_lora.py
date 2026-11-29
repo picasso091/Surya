@@ -214,13 +214,13 @@ def main():
     parser.add_argument("--weight_decay", type=float, default=tr["weight_decay"])
     parser.add_argument("--decay", choices=["none", "cosine", "warmup_cosine"], default=tr["decay"],
                         help="learning-rate schedule (lr_schedule)")
-    parser.add_argument("--pos_weight", default="full" if tr["weighted_bce"] else "plain",
+    parser.add_argument("--pos_weight", default=tr["pos_weight"],
                         help="flare weight in the BCE: plain (1), half (non-flares/flares / 2), "
                              "full (non-flares/flares, balanced) or a number")
     parser.add_argument("--seed", type=int, default=0, help="model and shuffling randomness")
     parser.add_argument("--sweep", action="store_true",
                         help="a search trial: its own folder, <run_name>/<decay>_lr<..>_wd<..>_pw<..>_<start time>")
-    parser.add_argument("--group", help="wandb group, e.g. correct_css")
+    parser.add_argument("--group", help="wandb group, e.g. teacher_correct_css")
     parser.add_argument("--resume", metavar="FOLDER",
                         help="continue the run in FOLDER from its newest epoch_<n>.pth, with the run's own settings")
     args = parser.parse_args()

@@ -18,7 +18,7 @@ class StudentCNN(nn.Module):
     The 2 times enter as 26 channels. The feature head is the projection g, used only by feature KD.
     """
 
-    def __init__(self, in_channels=26, feature_dim=1280):
+    def __init__(self, in_channels=26, feature_dim=1280, dropout=0.0):
         super().__init__()
         self.backbone = nn.Sequential(
             conv_block(in_channels, 64), nn.MaxPool2d(2),        # -> [B,  64, 112, 112]
@@ -32,11 +32,12 @@ class StudentCNN(nn.Module):
             nn.Conv2d(512, 512, kernel_size=2, stride=2),        # -> [B, 512,   1,   1]
             nn.Flatten(),                                        # -> [B, 512]
         )
+        self.dropout = nn.Dropout(dropout)                       # before both heads
         self.classifier = nn.Linear(512, 1)                      # output 1: flare logit
         self.feature_head = nn.Linear(512, feature_dim)          # output 2: projection to the teacher's CLS size
 
     def forward(self, ts):
-        h = self.backbone(ts.flatten(1, 2))                      # [B, 13, 2, H, W] -> [B, 26, H, W] -> [B, 512]
+        h = self.dropout(self.backbone(ts.flatten(1, 2)))        # [B, 13, 2, H, W] -> [B, 26, H, W] -> [B, 512]
         return self.classifier(h), self.feature_head(h)
 
 

@@ -124,7 +124,7 @@ def main():
     shown = table[["trial", "smoothed_css", "spike", "plateau_checks", "fpr", *rank_columns, "rank_total", "peak_epoch"]]
     shown = shown.assign(trial=shown["trial"].str[-11:])  # the start-time id, e.g. 1116-144409
     print(f"\n{len(table)} trials, best first (4 checks = 1 epoch)\n")
-    print(shown.round({"smoothed_css": 4, "spike": 4, "fpr": 4, "peak_epoch": 1}).to_string(index=False))
+    # print(shown.round({"smoothed_css": 4, "spike": 4, "fpr": 4, "peak_epoch": 1}).to_string(index=False))
 
     winner = table.iloc[0]
     print(f"\nSelected: {winner['trial']}")

@@ -24,15 +24,14 @@ args = p.parse_args()
 
 parameters = {
     "learning_rate": {"distribution": "log_uniform_values", "min": 1e-6, "max": 3e-4},
-    "weight_decay": {"distribution": "log_uniform_values", "min": 1e-4, "max": 1e-1},
-    "decay": {"values": ["none", "cosine", "warmup_cosine"]},   # none = constant learning rate
+    "dropout": {"values": [0, 0.1, 0.3, 0.5]},
     "pos_weight": {"values": ["plain", "half", "full"]},        # class weight; plain = no class weight
 }
 if args.kd != "none":
     parameters["beta"] = {"values": [0, 0.5, 1, 2]}             # 0 = labels only
 
 wandb.sweep({
-    "name": f"{args.model}_{args.kd}",
+    "name": f"student_{args.model}_{args.kd}",
     "program": "experiments/student/train_student224.py",
     "method": "bayes",
     "metric": {"name": "valid/best_css", "goal": "maximize"},

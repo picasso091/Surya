@@ -38,16 +38,16 @@ teacher_lora: {r: 8, lora_alpha: 8, target_modules: ['fc1', 'fc2']}   # the LoRA
 
 # Finetuning at 224: new LoRA, and the training settings
 lora: {r: 8, lora_alpha: 8, target_modules: ['qkv', 'attn.proj', 'fc1', 'fc2'], lora_dropout: 0.1, bias: 'none'}
-train:
+train:   # the selected teacher: sweep_correct_css/warmup_cosine_lr1.2e-06_wd1.1e-04_pwhalf_1114-224416 (wandb 44j0ylx5)
   epochs: 50
-  learning_rate: 0.00009063009807898777 # 9.1e-05
-  weight_decay: 0.003444191764403912 # 3.4e-03
-  decay: cosine               # none, cosine or warmup_cosine
+  learning_rate: 0.0000012336793071614535 # 1.2e-06
+  weight_decay: 0.00011289845878968496 # 1.1e-04
+  decay: warmup_cosine        # none, cosine or warmup_cosine
   warmup: 0.05                # warmup_cosine only: fraction of steps spent warming up
   validate_every: 135
-  early_stopping_patience: 5
+  early_stopping_patience: null   # null: no early stop, all 50 epochs, as the selected trial ran
   cutoff: 0.5
-  weighted_bce: true 
+  pos_weight: half            # flare weight in the BCE: plain (1), half (non-flares/flares / 2), full (non-flares/flares)
 
 output_folder: experiments/results_224
 run_name: lora_css
@@ -55,16 +55,17 @@ wandb: {project: solar-flare-224, mode: online}
 
 
 student:
-  teacher_folder: experiments/results_224/sweep_correct_css/<best trial>
-  model: cnn
-  kd: logit   
-  beta: 1.0   
+  teacher_folder: experiments/results_224/sweep_correct_css/warmup_cosine_lr1.2e-06_wd1.1e-04_pwhalf_1114-224416
+  model: cnn # cnn or tinyViT
+  kd: logit       # none (labels only), logit or feature: one section serves all three
+  beta: 1.0       # weight of the distillation term: logit MSE (kd logit) or cosine distance to the teacher CLS feature (kd feature)
   learning_rate: 0.000
-  weight_decay: 0.00
-  decay: cosine   
-  warmup: 0.05    
+  weight_decay: 0.0   # fixed: no weight decay; the sweeps search dropout instead
+  dropout: 0.0        # on the student's feature vector, before both heads; searched by the sweeps
+  decay: warmup_cosine   # fixed: the sweeps do not search the learning-rate schedule
+  warmup: 0.05           # fraction of the 50 epochs spent warming up: 1,348 steps, about 2.5 epochs
   pos_weight: full  
   epochs: 50 
-  validate_every: 13
+  validate_every: 135
   early_stopping_patience: 20
-  seed: 
+  seed: 0   # starting weights and batch order; fixed: every sweep trial uses seed 0, as every teacher sweep trial did

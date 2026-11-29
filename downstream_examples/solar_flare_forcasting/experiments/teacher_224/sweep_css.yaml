@@ -8,7 +8,7 @@
 
 program: experiments/teacher_224/teacher224_lora.py
 project: solar-flare-224
-name: correct_css
+name: teacher_correct_css
 method: bayes
 metric: {name: valid/best_css, goal: maximize}
 run_cap: 20
@@ -24,7 +24,7 @@ command:
   - --run_name
   - sweep_correct_css
   - --group
-  - correct_css
+  - teacher_correct_css
   - --epochs
   - "50"
   - --patience
