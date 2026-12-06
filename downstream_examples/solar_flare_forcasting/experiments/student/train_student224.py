@@ -3,8 +3,9 @@
     loss = WBCE(student logit, label) + beta * distillation term          (alpha, the label weight, is fixed at 1)
     --kd logit:    distillation term = mean (student logit - teacher logit)^2
     --kd feature:  distillation term = mean (1 - cosine(g(student feature), teacher CLS feature))
+    --kd logit_feature: distillation term = the logit term + the feature term (same beta for both)
     --kd none:     labels only, the supervised baseline (beta is ignored)
-    beta 0 with logit or feature KD also trains on the labels only.
+    beta 0 with logit, feature or logit_feature KD also trains on the labels only.
 
 Settings come from the `student` section of config_224.yaml; flags override them (a sweep passes its trial's values).
 Each run saves best.pth (best validation CSS at train.cutoff), results.json, history.csv and valid_predictions.csv into
@@ -67,13 +68,20 @@ class TeacherCacheDataset(Flare224Dataset):
 def student_loss(logit, feature, batch, kd, beta, pos_weight):
     """WBCE on the labels + beta * distillation term; also returns both terms, for logging."""
     wbce = F.binary_cross_entropy_with_logits(logit, batch["label"], pos_weight=pos_weight)
+    parts = {}  # kd logit_feature: the logit and feature terms separately, for logging
     if kd == "logit":
         distill = F.mse_loss(logit, batch["teacher_logit"])
     elif kd == "feature":
         distill = (1 - F.cosine_similarity(feature, batch["teacher_feature"], dim=1)).mean()
+    elif kd == "logit_feature":
+        # the logit term anchors the student's score to the teacher's, the feature term guides its features
+        distill_logit = F.mse_loss(logit, batch["teacher_logit"])
+        distill_feat = (1 - F.cosine_similarity(feature, batch["teacher_feature"], dim=1)).mean()
+        distill = distill_logit + distill_feat
+        parts = {"distill_logit": distill_logit.item(), "distill_feat": distill_feat.item()}
     else:
         distill = torch.zeros_like(wbce)
-    return wbce + beta * distill, {"wbce": wbce.item(), "distill": distill.item()}
+    return wbce + beta * distill, {"wbce": wbce.item(), "distill": distill.item(), **parts}
 
 
 def predict_logits(model, loader):
@@ -96,7 +104,7 @@ def parse_args():
     """Overrides of the `student` config section; a flag left out keeps the config value."""
     p = argparse.ArgumentParser(argument_default=argparse.SUPPRESS)
     p.add_argument("--model", choices=list(STUDENTS))
-    p.add_argument("--kd", choices=["none", "logit", "feature"], help="distillation method; none = labels only")
+    p.add_argument("--kd", choices=["none", "logit", "feature", "logit_feature"], help="distillation method; none = labels only")
     p.add_argument("--beta", type=float, help="weight of the distillation term; 0 = labels only")
     p.add_argument("--learning_rate", type=float)
     p.add_argument("--weight_decay", type=float)
@@ -108,6 +116,9 @@ def parse_args():
     p.add_argument("--patience", dest="early_stopping_patience", type=lambda x: None if x == "none" else int(x),
                    help="checks without a better validation CSS before stopping; none trains to the end")
     p.add_argument("--seed", type=int, help="student initialization and training-data order")
+    p.add_argument("--teacher_folder", help="teacher trial folder with teacher_cache_train.csv and teacher_features_train.npy")
+    p.add_argument("--prefix", help="put before the wandb group and the results folder, e.g. test_CSS_ -> "
+                                    "group test_CSS_student_<model>_<kd>, folder test_CSS_students/<model>_<kd>/")
     p.add_argument("--resume", metavar="FOLDER",
                    help="continue the run in FOLDER from its last epoch checkpoint")
     return vars(p.parse_args())
@@ -138,11 +149,11 @@ def main():
             s["beta"] = 0.0
         name = (f"b{s['beta']:g}_{s['decay']}_lr{s['learning_rate']:.1e}_do{s['dropout']:g}_pw{s['pos_weight']}_"
                 f"s{s['seed']}_{time.strftime('%m%d-%H%M%S')}")
-        out = Path(cfg["output_folder"]) / "students" / f"{s['model']}_{s['kd']}" / name
+        out = Path(cfg["output_folder"]) / f"{s.get('prefix', '')}students" / f"{s['model']}_{s['kd']}" / name
         out.mkdir(parents=True, exist_ok=True)
     cutoff = cfg["train"]["cutoff"]  # the teacher's fixed cut-off
     group = f"{s['model']}_{s['kd']}"
-    wandb_group = f"student_{group}"
+    wandb_group = f"{s.get('prefix', '')}student_{group}"  # s.get: runs saved before --prefix existed have none
     name = out.name
     torch.manual_seed(s["seed"])  # student initialization and training-data order
     make_loader = lambda dataset, shuffle=False: DataLoader(dataset, batch_size=d["batch_size"], shuffle=shuffle,
@@ -192,8 +203,9 @@ def main():
         subset_loss, t = measure(train_subset_loader, train.labels[train_subset])
         is_best = step > 0 and v["css"] > max((h["css"] for h in history[1:]), default=-1.0)
         recent = losses[-s["validate_every"]:]  # training losses since the last check
+        terms = ("loss", "wbce", "distill") + (("distill_logit", "distill_feat") if s["kd"] == "logit_feature" else ())
         row = {"step": step, "epoch": epoch,
-               **{k: np.mean([x[k] for x in recent]) if recent else np.nan for k in ("loss", "wbce", "distill")}, **v}
+               **{k: np.mean([x[k] for x in recent]) if recent else np.nan for k in terms}, **v}
         history.append({**row, "valid_loss": valid_loss, "train_subset_loss": subset_loss,
                         "train_subset_roc_auc": t["roc_auc"], "train_subset_css": t["css"]})
         print(show(row), flush=True)  # train subset: wandb and history.csv only

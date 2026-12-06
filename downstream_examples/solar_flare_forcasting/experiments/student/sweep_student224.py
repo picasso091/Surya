@@ -18,24 +18,30 @@ import yaml
 
 p = argparse.ArgumentParser()
 p.add_argument("--model", choices=["cnn", "tinyvit"], required=True)
-p.add_argument("--kd", choices=["none", "logit", "feature"], required=True)
+p.add_argument("--kd", choices=["none", "logit", "feature", "logit_feature"], required=True)
 p.add_argument("--trials", type=int, default=20)
+p.add_argument("--teacher_folder", help="passed to every trial; default: student.teacher_folder in config_224.yaml")
+p.add_argument("--prefix", default="", help="passed to every trial, e.g. test_CSS_ -> group test_CSS_student_<model>_<kd>")
 args = p.parse_args()
+fixed = (["--teacher_folder", args.teacher_folder] if args.teacher_folder else []) + \
+        (["--prefix", args.prefix] if args.prefix else [])
 
 parameters = {
     "learning_rate": {"distribution": "log_uniform_values", "min": 1e-6, "max": 3e-4},
     "dropout": {"values": [0, 0.1, 0.3, 0.5]},
     "pos_weight": {"values": ["plain", "half", "full"]},        # class weight; plain = no class weight
 }
-if args.kd != "none":
-    parameters["beta"] = {"values": [0, 0.5, 1, 2]}             # 0 = labels only
+if args.kd == "logit_feature":
+    parameters["beta"] = {"value": 1}                       # fixed at 1 for the first round
+elif args.kd != "none":
+    parameters["beta"] = {"values": [0.5, 1, 2]}
 
 wandb.sweep({
-    "name": f"student_{args.model}_{args.kd}",
+    "name": f"{args.prefix}student_{args.model}_{args.kd}",
     "program": "experiments/student/train_student224.py",
     "method": "bayes",
     "metric": {"name": "valid/best_css", "goal": "maximize"},
     "run_cap": args.trials,
     "parameters": parameters,
-    "command": [sys.executable, "${program}", "--model", args.model, "--kd", args.kd, "${args}"],
+    "command": [sys.executable, "${program}", "--model", args.model, "--kd", args.kd, *fixed, "${args}"],
 }, project=yaml.safe_load(open("config_224.yaml"))["wandb"]["project"])

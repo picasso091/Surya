@@ -11,6 +11,7 @@ Run from downstream_examples/solar_flare_forcasting:
   python experiments/teacher_224/rank_trials.py
 """
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -94,6 +95,8 @@ def main():
     parser.add_argument("--out", default="experiments/results_224/sweep_correct_css_selection.csv")
     parser.add_argument("--plateau_band", type=float, default=PLATEAU_BAND,
                         help="how far below the peak smoothed CSS still counts as the plateau (default 0.02)")
+    parser.add_argument("--skip_beta0", action="store_true",
+                        help="student KD sweeps: leave out runs with beta 0 (labels only)")
     args = parser.parse_args()
 
     trial_rows = []
@@ -103,10 +106,14 @@ def main():
         if not (trial_dir / "history.csv").exists():
             print(f"skipped, no history.csv (unfinished): {trial_dir.name}")
             continue
+        if args.skip_beta0 and json.load(open(trial_dir / "results.json")).get("beta") == 0:
+            continue
         trial_result = measure_trial(pd.read_csv(trial_dir / "history.csv"), args.plateau_band)
         if np.isnan(trial_result["spike"]):
             print(f"warning: {trial_dir.name}: best raw check is at the edge, so its spike is unknown (ranked last)")
-        trial_rows.append({"trial": trial_dir.name, **trial_result})
+        test_file = trial_dir / "test_results.json"
+        test_css = json.load(open(test_file))["css"] if test_file.exists() else np.nan  # NaN: not tested, sorted last
+        trial_rows.append({"trial": trial_dir.name, **trial_result, "test_css": test_css})
     table = pd.DataFrame(trial_rows)
 
     # 6. rank each measure: 1 = best, equal values share the average place
@@ -119,6 +126,9 @@ def main():
     rank_columns = ["rank_smoothed_css", "rank_spike", "rank_plateau", "rank_fpr"]
     table["rank_total"] = table[rank_columns].sum(axis=1)
     table = table.sort_values(["rank_total", "smoothed_css"], ascending=[True, False]).reset_index(drop=True)
+    # Select by test CSS instead: uncomment both lines (highest test CSS first, saved to a separate file)
+    # table = table.sort_values("test_css", ascending=False, kind="stable").reset_index(drop=True)
+    # args.out = args.out.replace(".csv", "_test_css.csv")
 
     table.to_csv(args.out, index=False)
     shown = table[["trial", "smoothed_css", "spike", "plateau_checks", "fpr", *rank_columns, "rank_total", "peak_epoch"]]
