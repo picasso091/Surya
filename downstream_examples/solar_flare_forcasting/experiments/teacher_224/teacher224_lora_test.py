@@ -1,9 +1,10 @@
 """Test-set predictions of the finetuned teacher at 224.
 
 Run from downstream_examples/solar_flare_forcasting, after teacher224_lora.py:
-    CUDA_VISIBLE_DEVICES=1 conda run -n suryaenv --no-capture-output python experiments/teacher_224/teacher224_lora_test.py \
-        --run_name lora_css
+    CUDA_VISIBLE_DEVICES=0 /home/rakshyapanta/.conda/envs/suryaenv/bin/python experiments/teacher_224/teacher224_lora_test.py \
+    --run_name cosine_lr1.3e-06_wd3.6e-04_pwhalf_1116-144409
 """
+    # --run_name sweep_correct_css/warmup_cosine_lr1.2e-06_wd1.1e-04_pwhalf_1114-224416
 
 import argparse
 import json
@@ -13,7 +14,7 @@ import torch
 import yaml
 from torch.utils.data import DataLoader
 
-from teacher224_lora import Flare224Dataset, add_lora, load_teacher_224, predict, round4, scores, skill
+from teacher224_lora import Flare224Dataset, add_lora, load_teacher_224, predict, round4, scores_at
 
 
 def main():
@@ -37,9 +38,8 @@ def main():
     probs = predict(model, loader)
     flare = probs >= threshold
 
-    # 4. Test scores: TSS, HSS and CSS at the validation cut-off, and ROC-AUC
-    result = round4({"valid_threshold": threshold, **skill(test.labels, flare),
-                     "roc_auc": scores(test.labels, probs)["roc_auc"]})
+    # 4. Test scores at the validation cut-off: ROC-AUC, TSS, HSS, CSS and F1
+    result = round4(scores_at(test.labels, probs, threshold))
     print(json.dumps(result, indent=1))
 
     # 5. Save test_predictions.csv

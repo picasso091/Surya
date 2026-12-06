@@ -18,16 +18,18 @@ class StudentTinyViT(nn.Module):
     The 2 times enter as 26 channels. The feature head is the projection g, used only by feature KD.
     """
 
-    def __init__(self, in_channels=26, feature_dim=1280):
+    def __init__(self, in_channels=26, feature_dim=1280, dropout=0.0):
         super().__init__()
+        timm.layers.set_fused_attn(False)  # plain attention: deterministic backward (the fused kernel is not)
         # num_classes=0: timm's head stops after average pooling + LayerNorm and returns [B, 320]
         self.backbone = timm.create_model("tiny_vit_5m_224", pretrained=False, in_chans=in_channels, num_classes=0)
         width = self.backbone.num_features                                    # 320
+        self.dropout = nn.Dropout(dropout)                                    # before both heads
         self.classifier = nn.Linear(width, 1)                                 # output 1: flare logit
         self.feature_head = nn.Linear(width, feature_dim)                     # output 2: projection to the teacher's CLS size
 
     def forward(self, ts):
-        h = self.backbone(ts.flatten(1, 2))                                   # [B, 13, 2, H, W] -> [B, 26, H, W] -> [B, 320]
+        h = self.dropout(self.backbone(ts.flatten(1, 2)))                     # [B, 13, 2, H, W] -> [B, 26, H, W] -> [B, 320]
         return self.classifier(h), self.feature_head(h)
 
 
