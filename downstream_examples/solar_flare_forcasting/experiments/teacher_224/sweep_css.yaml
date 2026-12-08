@@ -1,10 +1,13 @@
 # Bayesian search for the 224 teacher: learning rate, weight decay, learning-rate schedule and flare weight in the BCE.
 # Each trial saves into experiments/results_224/sweep_correct_css/<decay>_lr<..>_wd<..>_pw<..>_<start time>/.
 
-# Start (from downstream_examples/solar_flare_forcasting):
-#   /home/rakshyapanta/.conda/envs/suryaenv/bin/wandb sweep experiments/teacher_224/sweep_css.yaml
+# Start (from downstream_examples/solar_flare_forcasting, on a login node):
+#   /u/rpanta2/Surya/.venv/bin/wandb sweep experiments/teacher_224/sweep_css.yaml
 #       -> prints the sweep id, e.g. <entity>/solar-flare-224/abc123
-#   CUDA_VISIBLE_DEVICES=1 /home/rakshyapanta/.conda/envs/suryaenv/bin/wandb agent --count 20 <entity>/solar-flare-224/abc123
+#   sbatch --array=0-19%4 experiments/teacher_224/teacher224_sweep_agent.slurm <entity>/solar-flare-224/abc123
+# W&B stores `command` with the sweep and every agent runs it as is, so it names no machine's python:
+# ${env} ${interpreter} is `/usr/bin/env python`, the python of whichever environment is active when
+# `wandb agent` starts (the Slurm script activates the .venv; on other machines activate the env first).
 
 program: experiments/teacher_224/teacher224_lora.py
 project: solar-flare-224
@@ -18,7 +21,8 @@ parameters:
   decay: {values: [none, cosine, warmup_cosine]}
   pos_weight: {values: [plain, half, full]}
 command:
-  - /home/rakshyapanta/.conda/envs/suryaenv/bin/python
+  - ${env}
+  - ${interpreter}
   - ${program}
   - --sweep
   - --run_name
